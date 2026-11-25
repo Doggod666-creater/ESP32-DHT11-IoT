@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智慧农业环境实时监控大屏</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root { --bg:#161719; --panel:#1f2124; --line:#2e3135; --text:#e8e8ea; --dim:#8b8f96;
+          --ok:#3ddc84; --alarm:#ff5252; --temp:#ff9f43; --humi:#29b6f6; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--text);
+         font-family:"Microsoft YaHei","PingFang SC",sans-serif; }
+  header { display:flex; align-items:baseline; justify-content:space-between;
+           flex-wrap:wrap; gap:8px; margin-bottom:20px; }
+  h1 { font-size:20px; margin:0; font-weight:600; letter-spacing:.5px; }
+  #link { font-size:13px; color:var(--dim); }
+  #link b { color:var(--ok); }
+  #link.bad b { color:var(--alarm); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .card h3 { margin:0 0 10px; font-size:13px; font-weight:500; color:var(--dim); }
+  .value { font-size:34px; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .unit { font-size:15px; font-weight:400; color:var(--dim); margin-left:4px; }
+  .alarm { color:var(--alarm); }
+  #chart { width:100%; height:380px; margin-top:16px; background:var(--panel);
+           border:1px solid var(--line); border-radius:12px; }
+  #note { margin-top:12px; font-size:12px; color:var(--dim); line-height:1.6; }
+  #note code { background:#2a2d31; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>智慧农业环境实时监控大屏</h1>
+  <div id="link">链路：<b>检测中</b></div>
+</header>
+
+<div class="cards">
+  <div class="card"><h3>当前温度</h3><div id="tempDisplay" class="value">—</div></div>
+  <div class="card"><h3>当前湿度</h3><div id="humiDisplay" class="value">—</div></div>
+  <div class="card"><h3>系统状态</h3><div id="statusDisplay" class="value" style="font-size:22px">等待数据…</div></div>
+</div>
+
+<div id="chart"></div>
+<div id="note">
+  读数缺失时显示 <code>—</code> 而不是 <code>0</code>：0℃ 是一个合法的真实读数，用它表示「没有数据」会把故障伪装成正常。
+</div>
+
+<script>
+var chart = echarts.init(document.getElementById('chart'));
+chart.setOption({
+  backgroundColor: 'transparent',
+  tooltip: { trigger: 'axis' },
+  legend: { data: ['温度 (℃)','湿度 (%)'], textStyle:{ color:'#8b8f96' }, top: 6 },
+  grid: { left: 48, right: 24, top: 48, bottom: 36 },
+  xAxis: { type:'category', data:[], axisLabel:{ color:'#8b8f96' },
+           axisLine:{ lineStyle:{ color:'#3a3d42' } } },
+  yAxis: { type:'value', axisLabel:{ color:'#8b8f96' }, splitLine:{ lineStyle:{ color:'#2a2d31' } } },
+  series: [
+    { name:'温度 (℃)', type:'line', smooth:true, showSymbol:false,
+      data:[], itemStyle:{ color:'#ff9f43' }, areaStyle:{ opacity:0.08 } },
+    { name:'湿度 (%)', type:'line', smooth:true, showSymbol:false,
+      data:[], itemStyle:{ color:'#29b6f6' }, areaStyle:{ opacity:0.08 } }
+  ]
+});
+
+var series = { temp: [], humi: [] }, labels = [];
+
+function fmt(v) { return (v === null || v === undefined) ? '—' : v.toFixed(1); }
+
+function hhmmss(ts) {
+  var d = ts ? new Date(ts * 1000) : new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map(function (n) { return n.toString().padStart(2, '0'); }).join(':');
+}
+
+function push(ts, temp, humi) {
+  labels.push(hhmmss(ts));
+  series.temp.push(temp);
+  series.humi.push(humi);
+  if (labels.length > 30) { labels.shift(); series.temp.shift(); series.humi.shift(); }
+}
+
+function setLink(ok, text) {
+  var el = document.getElementById('link');
+  el.className = ok ? '' : 'bad';
+  el.innerHTML = '链路：<b>' + text + '</b>';
+}
+
+function poll() {
+  fetch('/api/data', { cache: 'no-store' })
+    .then(function (res) {
+      // 503 也是合法响应：里面带着降级状态，不能直接抛掉
+      return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+    })
+    .then(function (r) {
+      var d = r.body;
+      document.getElementById('tempDisplay').innerHTML =
+        fmt(d.temp) + '<span class="unit">℃</span>';
+      document.getElementById('humiDisplay').innerHTML =
+        fmt(d.humi) + '<span class="unit">%</span>';
+
+      var st = document.getElementById('statusDisplay');
+      st.textContent = d.status || (r.ok ? '正常运行' : '未知状态');
+      var hot = (d.temp !== null && d.temp >= 26.0) || !r.ok;
+      st.className = 'value' + (hot ? ' alarm' : '');
+      st.style.fontSize = '22px';
+
+      if (!r.ok) {
+        var extra = d.age_sec !== null && d.age_sec !== undefined
+          ? '　最后读数 ' + d.age_sec + ' 秒前' : '';
+        setLink(false, '数据源异常' + extra);
+      } else {
+        setLink(true, '在线');
+      }
+
+      if (d.valid && d.ts) push(d.ts, d.temp, d.humi);
+      chart.setOption({
+        xAxis: { data: labels },
+        series: [{ data: series.temp }, { data: series.humi }]
+      });
+    })
+    .catch(function (err) {
+      setLink(false, '后端未启动');
+      var st = document.getElementById('statusDisplay');
+      st.textContent = '无法连接后端';
+      st.className = 'value alarm';
+      st.style.fontSize = '22px';
+      console.error(err);
+    });
+}
+
+function seed() {
+  fetch('/api/history', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      (d.data || []).forEach(function (row) { push(row.ts, row.temp, row.humi); });
+      chart.setOption({
+        xAxis: { data: labels },
+        series: [{ data: series.temp }, { data: series.humi }]
+      });
+    })
+    .catch(function () { /* 历史接口不可用不影响实时轮询 */ });
+}
+
+seed();
+poll();
+setInterval(poll, 3000);
+window.addEventListener('resize', function () { chart.resize(); });
+</script>
+</body>
+</html>
