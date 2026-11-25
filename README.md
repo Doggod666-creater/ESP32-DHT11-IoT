@@ -6,7 +6,7 @@
 ![python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![platform](https://img.shields.io/badge/platform-ESP32-informational)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![tests](https://img.shields.io/badge/tests-14%20passed%20%7C%202%20skipped-brightgreen)
+[![tests](https://github.com/Doggod666-creater/ESP32-DHT11-IoT/actions/workflows/tests.yml/badge.svg)](https://github.com/Doggod666-creater/ESP32-DHT11-IoT/actions/workflows/tests.yml)
 
 ---
 
